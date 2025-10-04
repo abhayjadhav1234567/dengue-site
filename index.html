@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Dengue Awareness</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://unpkg.com/globe.gl"></script>
+</head><body>
+<header class="site-header">
+  <div class="title-wrap">
+    <div class="mosquitoes">
+      <img src="mosq1.svg" class="mosq mosq1" alt="mosquito"/>
+      <img src="mosq2.svg" class="mosq mosq2" alt="mosquito"/>
+      <img src="mosq3.svg" class="mosq mosq3" alt="mosquito"/>
+    </div>
+    <h1 id="siteTitle">Dengue Awareness</h1>
+  </div>
+  <div class="nav">
+    <button data-target="definition">What is Dengue?</button>
+    <button data-target="symptoms">Symptoms</button>
+    <button data-target="prevention">Prevention</button>
+    <button data-target="treatment">Treatment</button>
+    <button data-target="visuals">Visuals of Data</button>
+  </div>
+</header>
+<main>
+<section id="definition" class="card"><h2>What is Dengue?</h2><p>Dengue is a mosquito-borne viral infection caused by the bite of the Aedes aegypti mosquito.</p></section>
+<section id="symptoms" class="card"><h2>Symptoms</h2><ul><li>High fever</li><li>Severe headache</li></ul></section>
+<section id="prevention" class="card"><h2>Prevention</h2><ul><li>Eliminate stagnant water</li></ul></section>
+<section id="charts" class="card">
+  <h2>Visuals — Charts</h2>
+  <div class="controls">
+    <label for="yearSelect">Year:</label><select id="yearSelect"></select>
+    <label for="viewSelect">View:</label><select id="viewSelect"><option value="cases">Cases</option><option value="deaths">Deaths</option></select>
+  </div>
+  <div class="charts-row">
+    <div class="chart-box small"><canvas id="pieChart"></canvas></div>
+    <div class="chart-box large"><canvas id="barChart"></canvas></div>
+  </div>
+  <div class="line-chart"><canvas id="lineChart"></canvas></div>
+</section>
+<section id="visuals" class="card">
+  <h2>Visuals of Data</h2>
+  <div id="loading">🌍 Loading globe…</div>
+  <div id="globeViz" style="height:600px"></div>
+</section>
+<section id="final" class="card center">
+  <button id="dotBtn" class="dot-btn">DOT</button>
+  <div id="goodbye" class="goodbye"><span>🦟 Take care of yourself</span></div>
+</section>
+</main>
+<footer class="site-footer"><p>© 2025 Dengue Awareness</p></footer>
+<script src="data.js"></script>
+<script>
+document.querySelectorAll('.nav button').forEach(function(b){b.addEventListener('click',function(){var t=document.getElementById(b.getAttribute('data-target')); if(t) t.scrollIntoView({behavior:'smooth'});});});
+availableYears.forEach(function(y){var o=document.createElement('option');o.value=y;o.textContent=y;document.getElementById('yearSelect').appendChild(o);});
+document.getElementById('yearSelect').value=Math.max.apply(null, availableYears);
+
+function drawAll(year){
+  var y=String(year);
+  var entries=Object.keys(dengueDataAllStates).map(function(s){return {state:s,cases:dengueDataAllStates[s][y].cases,deaths:dengueDataAllStates[s][y].deaths};});
+  entries.sort(function(a,b){return b.cases-a.cases;});
+  var top10=entries.slice(0,10);
+  var labels=top10.map(function(e){return e.state}); var vals=top10.map(function(e){return e.cases});
+  var pctx=document.getElementById('pieChart').getContext('2d'); if(window.pieChart) window.pieChart.destroy();
+  window.pieChart=new Chart(pctx,{type:'doughnut',data:{labels:labels,datasets:[{data:vals}]}});
+  var years=availableYears; var sums=years.map(function(y){return Object.keys(dengueDataAllStates).reduce(function(acc,s){return acc + dengueDataAllStates[s][String(y)].cases;},0);});
+  var bctx=document.getElementById('barChart').getContext('2d'); if(window.barChart) window.barChart.destroy();
+  window.barChart=new Chart(bctx,{type:'bar',data:{labels:years.map(String),datasets:[{label:'Total Cases',data:sums}]}});
+  var dts = years.map(function(y){return Object.keys(dengueDataAllStates).reduce(function(acc,s){return acc + dengueDataAllStates[s][String(y)].deaths;},0);});
+  var lctx=document.getElementById('lineChart').getContext('2d'); if(window.lineChart) window.lineChart.destroy();
+  window.lineChart=new Chart(lctx,{type:'line',data:{labels:years.map(String),datasets:[{label:'Total Deaths',data:dts,borderColor:'#fff'}]}});
+}
+drawAll(Math.max.apply(null, availableYears));
+document.getElementById('yearSelect').addEventListener('change',function(e){drawAll(e.target.value); updateGlobe(Number(e.target.value));});
+document.getElementById('viewSelect').addEventListener('change',function(){ updateGlobe(Number(document.getElementById('yearSelect').value)); });
+
+const world = Globe()(document.getElementById('globeViz')).globeImageUrl('earth-night.jpg').backgroundColor('rgba(0,0,0,0)');
+world.onGlobeReady(function(){document.getElementById('loading').style.display='none'; world.controls().autoRotate=true; world.controls().autoRotateSpeed=0.25; world.controls().enablePan=false;});
+
+fetch('india_states_full.json').then(function(r){return r.json();}).then(function(g){
+  function make(year){
+    return g.features.map(function(f){
+      var st=f.properties.name; var view=document.getElementById('viewSelect').value;
+      var val=(view==='deaths')?dengueDataAllStates[st][String(year)].deaths:dengueDataAllStates[st][String(year)].cases;
+      var color=(view==='deaths')?(val>60?'#000':(val>30?'#333':'#777')):(val>15000?'#7f0000':(val>8000?'#d93b3b':'#ff9b9b'));
+      return {lat:f.geometry.coordinates[1], lng:f.geometry.coordinates[0], size: Math.max(0.2, Math.log10(Math.max(1,val))), color: color, name: f.properties.name, val: val};
+    });
+  }
+  world.pointsData(make(Math.max.apply(null, availableYears))).pointAltitude('size').pointColor('color').pointLabel(function(d){return '<b>'+d.name+'</b><br>Value: '+d.val;});
+  window.updateGlobe=function(year){ world.pointsData(make(year)).pointAltitude('size').pointColor('color').pointLabel(function(d){return '<b>'+d.name+'</b><br>Value: '+d.val;}); };
+});
+
+// mosquito animations
+function animate(el,speed,rx,ry,phase){ if(!el) return; var t=phase; function s(){ t+=speed; el.style.transform='translate('+ (50+rx*Math.cos(t)) +'px,'+ (6+ry*Math.sin(2*t)) +'px) rotate('+ (8*Math.sin(3*t)) +'deg)'; requestAnimationFrame(s);} s(); }
+animate(document.querySelector('.mosq1'),0.012,44,8,0); animate(document.querySelector('.mosq2'),0.016,56,10,1.2); animate(document.querySelector('.mosq3'),0.009,34,6,2.1);
+
+// DOT button
+document.getElementById('dotBtn').addEventListener('click', function(){ document.body.classList.add('dim'); for(var i=0;i<3;i++){ var el=document.createElement('img'); el.src='mosq1.svg'; el.className='mosq fly'+i; el.style.position='fixed'; el.style.zIndex=9999; document.body.appendChild(el); (function(e,delay){ setTimeout(function(){ e.classList.add('toCenter'); }, delay); setTimeout(function(){ e.classList.add('fadeout'); setTimeout(function(){ e.remove(); }, 1200); }, 5200); })(el, 50 + i*250); } document.getElementById('goodbye').classList.add('show'); setTimeout(function(){ document.getElementById('goodbye').classList.remove('show'); document.body.classList.remove('dim'); }, 5200); });
+
+</script></body></html>
